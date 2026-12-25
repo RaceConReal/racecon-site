@@ -1,0 +1,336 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UMF Audio • RaceCon</title><style>
+*{box-sizing:border-box}body{background:#101114;color:#f4f4f7;font:16px/1.5 system-ui,sans-serif;margin:0}main{max-width:950px;margin:auto;padding:28px 20px 60px}a{color:#ff737b;text-decoration:none}header{margin:22px 0 30px}h1{font-size:clamp(38px,7vw,65px);letter-spacing:-.06em;margin:0;line-height:1.1}h1 span{color:#ff5965}h2{font-size:21px;margin:0 0 15px}p{color:#b4b6c1}small{color:#a7a9b5}.grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}.panel{background:#1b1d22;border:1px solid #33353e;border-radius:17px;padding:20px;margin-bottom:15px}label{display:block;color:#b9bbc6;font-size:13px;margin:15px 0 5px}input,select,button{font:inherit;color:inherit;width:100%;border:1px solid #41434f;border-radius:9px;background:#252730;padding:11px}input[type=file]{font-size:13px}button{cursor:pointer;font-weight:650;margin-top:12px}button.primary{background:#df414f;color:#fff;border-color:#df414f}button:disabled{opacity:.42;cursor:default}audio{width:100%;margin-top:12px}progress{width:100%;accent-color:#ff5965}#status{white-space:pre-wrap;overflow-wrap:anywhere;min-height:45px}#tracks{display:grid;gap:7px;margin-top:10px}#tracks button{text-align:left;margin:0;overflow-wrap:anywhere}#tracks button.active{border-color:#ff5965;background:#40222b}.actions{display:flex;gap:8px}.actions button{flex:1}.stats{font-size:14px;color:#c0c2cc;margin:10px 0}details{margin-top:10px;color:#a7a9b5}summary{cursor:pointer} @media(max-width:680px){.grid{grid-template-columns:1fr}.actions{flex-wrap:wrap}}
+</style></head><body><main><a href="./">← RaceCon</a><header><small>0.9.3 · Web</small><h1>UMF <span>Audio</span></h1><p>Оригинальный формат UMF09 и проигрыватель Orbit Web. Файлы обрабатываются на твоём устройстве.</p></header><div class="grid"><section class="panel"><h2>Конвертер</h2><label>Исходное аудио</label><input id="source" type="file" accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg,.webm"><label>Режим компрессии</label><select id="profile"><option value="compact">Адаптивный Compact</option><option value="8">8 кбит/с · моно</option><option value="16">16 кбит/с</option><option value="24">24 кбит/с</option><option value="32">32 кбит/с</option><option value="48">48 кбит/с</option><option value="original">Без перекодирования · UMF09</option></select><button class="primary" id="encode">Конвертировать в UMF</button><button id="save" disabled>Скачать .umf</button><div class="stats" id="result"></div><small>Opus требует поддержки WebCodecs (Chrome/Edge). Режим без перекодирования доступен и без WebCodecs.</small></section><section class="panel"><h2>Orbit Web</h2><label>Добавить файлы в плейлист</label><input id="tracksFile" type="file" multiple accept="audio/*,.umf,.mp3,.wav,.m4a,.flac,.ogg,.webm"><div id="tracks"></div><audio id="player" controls preload="metadata"></audio><div class="actions"><button id="prev" disabled>Предыдущий</button><button id="next" disabled>Следующий</button></div><div class="actions"><button id="music" disabled>Скачать аудио</button><button id="voice" disabled>Голос</button></div><details><summary>Библиотека семплов UMF08</summary><label>Выбери свой sounds.umfb08 из UMF Audio</label><input id="bank" type="file" accept=".umfb08"><p>Для словарного UMF08 нужна совместимая локальная библиотека. Она не загружается на сервер.</p></details></section></div><section class="panel"><h2>Статус</h2><progress id="progress" max="100" value="0"></progress><p id="status" role="status">Готово к работе.</p></section><small>Web-порт: кодирование Compact и контейнер UMF09 из UMF Audio 0.9.3; декодирование UMF08 по исходному алгоритму. Автоматическое разделение вокала и словарное кодирование пока остаются в настольной версии.</small></main><script>
+async function readAudio(file){const ctx=new AudioContext();try{return await ctx.decodeAudioData(await file.arrayBuffer())}finally{await ctx.close()}}
+async function resample(a,ch,rate=32000){let n=Math.max(1,Math.round(a.duration*rate));const c=new OfflineAudioContext(ch,n,rate),s=c.createBufferSource();s.buffer=a;s.connect(c.destination);s.start();return c.startRendering()}
+function pcm(a){const b=new ArrayBuffer(a.length*a.numberOfChannels*2),d=new DataView(b);const channels=Array.from({length:a.numberOfChannels},(_,i)=>a.getChannelData(i));for(let i=0;i<a.length;i++)for(let c=0;c<channels.length;c++){let v=Math.max(-1,Math.min(.999969,channels[c][i]));d.setInt16((i*channels.length+c)*2,Math.round(v*32768),true)}return b}
+
+function cat(...arrays){let n=arrays.reduce((s,a)=>s+a.length,0),out=new Uint8Array(n),p=0;for(const a of arrays){out.set(a,p);p+=a.length}return out}
+function ebmlID(id){let a=[];while(id>0){a.unshift(id&255);id=Math.floor(id/256)}return new Uint8Array(a)}
+function ebmlVint(n){for(let l=1;l<=8;l++){if(n<2**(7*l)-1){const a=new Uint8Array(l);for(let i=l-1;i>=0;i--){a[i]=n&255;n=Math.floor(n/256)}a[0]|=1<<(8-l);return a}}throw Error('WebM element too large')}
+function ebmlEl(id,data){return cat(ebmlID(id),ebmlVint(data.length),data)}
+function ebmlUInt(id,n){let l=n<=255?1:n<=65535?2:n<=0xffffff?3:4,a=new Uint8Array(l);for(let i=l-1;i>=0;i--){a[i]=n&255;n=Math.floor(n/256)}return ebmlEl(id,a)}
+function ebmlStr(id,s){return ebmlEl(id,new TextEncoder().encode(s))}
+function ebmlF64(id,x){const a=new Uint8Array(8);new DataView(a.buffer).setFloat64(0,x,false);return ebmlEl(id,a)}
+function makeWebM(chunks,channels,durationMs){
+ const opusHead=new Uint8Array(19);opusHead.set(new TextEncoder().encode('OpusHead'));opusHead[8]=1;opusHead[9]=channels;opusHead[10]=0x38;opusHead[11]=0x01;new DataView(opusHead.buffer).setUint32(12,48000,true);opusHead[16]=0;opusHead[17]=0;opusHead[18]=0;
+ const audio=ebmlEl(0xE1,cat(ebmlF64(0xB5,48000),ebmlUInt(0x9F,channels)));
+ const track=ebmlEl(0xAE,cat(ebmlUInt(0xD7,1),ebmlUInt(0x73C5,1),ebmlUInt(0x83,2),ebmlStr(0x86,'A_OPUS'),ebmlEl(0x63A2,opusHead),ebmlUInt(0x56AA,6500000),ebmlUInt(0x56BB,80000000),audio));
+ const tracks=ebmlEl(0x1654AE6B,track);
+ const info=ebmlEl(0x1549A966,cat(ebmlUInt(0x2AD7B1,1000000),ebmlStr(0x4D80,'UMF'),ebmlStr(0x5741,'UMF'),ebmlF64(0x4489,durationMs)));
+ const clusters=[];let current=[],base=-1;
+ for(const c of chunks){const ms=Math.max(0,Math.round(c.timestamp/1000)),cb=Math.floor(ms/30000)*30000;if(cb!==base){if(current.length)clusters.push(ebmlEl(0x1F43B675,cat(ebmlUInt(0xE7,base),...current)));current=[];base=cb}const rel=ms-base;if(rel<0||rel>32767)throw Error('WebM timestamp overflow');const bh=new Uint8Array(4);bh[0]=0x81;new DataView(bh.buffer).setInt16(1,rel,false);bh[3]=0x80;current.push(ebmlEl(0xA3,cat(bh,c.data)))}
+ if(current.length)clusters.push(ebmlEl(0x1F43B675,cat(ebmlUInt(0xE7,base),...current)));
+ const segment=cat(info,tracks,...clusters);
+ const header=ebmlEl(0x1A45DFA3,cat(ebmlUInt(0x4286,1),ebmlUInt(0x42F7,1),ebmlUInt(0x42F2,4),ebmlUInt(0x42F3,8),ebmlStr(0x4282,'webm'),ebmlUInt(0x4287,4),ebmlUInt(0x4285,2)));
+ return new Blob([header,ebmlID(0x18538067),ebmlVint(segment.length),segment],{type:'audio/webm;codecs=opus'});
+}
+// Opus encoder: input is already resampled to 48 kHz. We use VBR when supported.
+async function encodeOpusAtRate(a,bitrate){
+ const ch=Math.min(2,a.numberOfChannels),rate=48000,frame=960,n=a.length;
+ if(!window.AudioEncoder||!window.AudioData)throw Error('Этот браузер не поддерживает быстрый WebCodecs Opus. Используй актуальный Chrome или Edge.');
+ // Adaptive rates use kbps; WebCodecs expects bits per second.
+ const bitrateBps=Math.round(bitrate*1000);
+ if(!Number.isFinite(bitrateBps)||bitrateBps<6000)throw Error('Недопустимый битрейт Opus: '+bitrate+' кбит/с.');
+ const cfg={codec:'opus',sampleRate:rate,numberOfChannels:ch,bitrate:bitrateBps,bitrateMode:'variable'};
+ let supported=await AudioEncoder.isConfigSupported(cfg);
+ if(!supported.supported){delete cfg.bitrateMode;supported=await AudioEncoder.isConfigSupported(cfg)}
+ if(!supported.supported)throw new Error('Браузер не поддерживает Opus '+bitrate+' кбит/с.');
+ const chunks=[];let encErr=null;
+ const enc=new AudioEncoder({output(c){const data=new Uint8Array(c.byteLength);c.copyTo(data);chunks.push({timestamp:c.timestamp,duration:c.duration,type:c.type,data})},error(e){encErr=e}});
+ enc.configure(supported.config||cfg);
+ try{
+  for(let off=0;off<n;off+=frame){
+   const frames=Math.min(frame,n-off),data=new Float32Array(frame*ch);
+   for(let c=0;c<ch;c++)data.set(a.getChannelData(c).subarray(off,off+frames),c*frame);
+   const ad=new AudioData({format:'f32-planar',sampleRate:rate,numberOfFrames:frame,numberOfChannels:ch,timestamp:Math.round(off/rate*1e6),data});
+   enc.encode(ad);ad.close();
+   while(enc.encodeQueueSize>64){if(encErr)throw encErr;await new Promise(r=>setTimeout(r,10))}
+   if(off%(frame*250)===0)await new Promise(r=>setTimeout(r,0));
+  }
+  await enc.flush();if(encErr)throw encErr;
+ }finally{enc.close()}
+ return makeWebM(chunks,ch,a.duration*1000);
+}
+
+// Encode a long source buffer to 48 kHz Opus without allocating a second full-length
+// 48 kHz AudioBuffer. Only one 20 ms AudioData block is resampled at a time.
+async function encodeOpusAtRateFromSource(src,bitrate,options={}){
+ const ch=options.channels===1?1:Math.min(2,src.numberOfChannels),rate=48000;let frame=960;const n=Math.max(1,Math.round(src.duration*rate));
+ if(!window.AudioEncoder||!window.AudioData)throw Error('Этот браузер не поддерживает быстрый WebCodecs Opus. Используй актуальный Chrome или Edge.');
+ const bitrateBps=Math.round(bitrate*1000);
+ if(!Number.isFinite(bitrateBps)||bitrateBps<6000)throw Error('Недопустимый битрейт Opus: '+bitrate+' кбит/с.');
+ const cfg={codec:'opus',sampleRate:rate,numberOfChannels:ch,bitrate:bitrateBps,bitrateMode:'variable'};
+ if(options.longFrames){
+  const longCfg={...cfg,opus:{frameDuration:60000}};
+  try{const check=await AudioEncoder.isConfigSupported(longCfg);if(check.supported&&check.config?.opus?.frameDuration===60000){Object.assign(cfg,longCfg);frame=2880}}catch(_){}
+ }
+ let supported=await AudioEncoder.isConfigSupported(cfg);
+ if(!supported.supported){delete cfg.bitrateMode;supported=await AudioEncoder.isConfigSupported(cfg)}
+ if(!supported.supported&&cfg.opus){delete cfg.opus;frame=960;supported=await AudioEncoder.isConfigSupported(cfg)}
+ if(!supported.supported)throw new Error('Браузер не поддерживает Opus '+bitrate+' кбит/с.');
+ const sourceChannels=Array.from({length:src.numberOfChannels},(_,i)=>src.getChannelData(i));
+ const chunks=[];let encErr=null;
+ const enc=new AudioEncoder({output(c){const data=new Uint8Array(c.byteLength);c.copyTo(data);chunks.push({timestamp:c.timestamp,duration:c.duration,type:c.type,data})},error(e){encErr=e}});
+ enc.configure(supported.config||cfg);
+ try{
+  for(let off=0;off<n;off+=frame){
+   const frames=Math.min(frame,n-off),data=new Float32Array(frame*ch);
+   for(let c=0;c<ch;c++){
+    const source=sourceChannels[Math.min(c,sourceChannels.length-1)],base=c*frame;
+    for(let i=0;i<frames;i++){
+     const pos=(off+i)*src.sampleRate/rate,idx=Math.min(src.length-1,Math.floor(pos)),next=Math.min(src.length-1,idx+1),frac=pos-idx;
+     let value=source[idx]+(source[next]-source[idx])*frac;
+     if(ch===1&&sourceChannels.length>1){const right=sourceChannels[1];value=(value+right[idx]+(right[next]-right[idx])*frac)*.5}
+     data[base+i]=value;
+    }
+   }
+   const ad=new AudioData({format:'f32-planar',sampleRate:rate,numberOfFrames:frame,numberOfChannels:ch,timestamp:Math.round(off/rate*1e6),data});
+   enc.encode(ad);ad.close();
+   while(enc.encodeQueueSize>64){if(encErr)throw encErr;await new Promise(r=>setTimeout(r,10))}
+   if(off%(frame*250)===0){if(options.onProgress)options.onProgress(off/n);await new Promise(r=>setTimeout(r,0));}
+  }
+  await enc.flush();if(encErr)throw encErr;
+ }finally{if(enc.state!=='closed')enc.close()}
+ return makeWebM(chunks,ch,src.duration*1000);
+}
+
+// Select up to three loud, separated excerpts so silence does not dominate the quality estimate.
+function makeVoiceProbe(src){
+ const sr=src.sampleRate,ch=Math.min(2,src.numberOfChannels),seg=Math.min(src.length,Math.max(1,Math.round(1.5*sr)));
+ if(src.length<=seg*1.35)return src;
+ const candidates=[];
+ for(let k=0;k<9;k++){
+  const start=Math.round((src.length-seg)*k/8);let sum=0,count=0;
+  for(let c=0;c<ch;c++){const d=src.getChannelData(c);for(let i=start;i<start+seg;i+=4){sum+=d[i]*d[i];count++}}
+  candidates.push({start,rms:Math.sqrt(sum/Math.max(1,count))});
+ }
+ candidates.sort((a,b)=>b.rms-a.rms);
+ const chosen=[];
+ for(const c of candidates){if(chosen.every(x=>Math.abs(x.start-c.start)>seg*.75)){chosen.push(c);if(chosen.length===3)break}}
+ if(!chosen.length)chosen.push(candidates[0]);
+ chosen.sort((a,b)=>a.start-b.start);
+ const gap=Math.round(.12*sr),length=chosen.length*seg+(chosen.length-1)*gap;
+ const out=new AudioBuffer({numberOfChannels:ch,length,sampleRate:sr});
+ chosen.forEach((c,j)=>{for(let k=0;k<ch;k++)out.getChannelData(k).set(src.getChannelData(k).subarray(c.start,c.start+seg),j*(seg+gap))});
+ return out;
+}
+
+function fftInPlace(re,im){
+ const n=re.length;let j=0;
+ for(let i=1;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+ for(let len=2;len<=n;len<<=1){const ang=-2*Math.PI/len,wlenR=Math.cos(ang),wlenI=Math.sin(ang);for(let i=0;i<n;i+=len){let wr=1,wi=0;for(let k=0;k<len/2;k++){const uR=re[i+k],uI=im[i+k],vR=re[i+k+len/2]*wr-im[i+k+len/2]*wi,vI=re[i+k+len/2]*wi+im[i+k+len/2]*wr;re[i+k]=uR+vR;im[i+k]=uI+vI;re[i+k+len/2]=uR-vR;im[i+k+len/2]=uI-vI;const nr=wr*wlenR-wi*wlenI;wi=wr*wlenI+wi*wlenR;wr=nr}}}
+}
+
+// A repeatable log-spectral similarity estimate. It is an engineering proxy, not a human listening score.
+async function spectralSimilarity(reference16,decoded){
+ const ch=Math.min(2,reference16.numberOfChannels,decoded.numberOfChannels);
+ const a=reference16,b=await resample(decoded,ch,16000);
+ const n=Math.min(a.length,b.length),size=512,hop=256;
+ if(n<size)return 0;
+ const edges=[1];for(let i=1;i<=32;i++)edges.push(Math.max(edges[i-1]+1,Math.round(Math.pow(257,i/32))));edges[32]=257;
+ const win=new Float32Array(size);for(let i=0;i<size;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/(size-1));
+ let err=0,count=0,active=0;
+ for(let c=0;c<ch;c++){
+  const ad=a.getChannelData(c),bd=b.getChannelData(c),frames=1+Math.floor((n-size)/hop);
+  for(let f=0;f<frames;f++){
+   const off=f*hop;let rms=0;const ar=new Float64Array(size),ai=new Float64Array(size),br=new Float64Array(size),bi=new Float64Array(size);
+   for(let i=0;i<size;i++){const x=ad[off+i],y=bd[off+i];rms+=x*x;ar[i]=x*win[i];br[i]=y*win[i]}
+   rms=Math.sqrt(rms/size);if(rms<.0007)continue;active++;
+   fftInPlace(ar,ai);fftInPlace(br,bi);
+   for(let band=0;band<32;band++){
+    const lo=edges[band],hi=edges[band+1];let ea=0,eb=0;
+    for(let k=lo;k<hi;k++){ea+=ar[k]*ar[k]+ai[k]*ai[k];eb+=br[k]*br[k]+bi[k]*bi[k]}
+    const da=Math.max(-90,10*Math.log10(ea/Math.max(1,hi-lo)+1e-12));
+    const db=Math.max(-90,10*Math.log10(eb/Math.max(1,hi-lo)+1e-12));
+    err+=Math.min(40,Math.abs(da-db));count++;
+   }
+  }
+ }
+ if(!count||!active)return 0;
+ const meanDB=err/count;
+ return Math.max(0,Math.min(100,100*Math.exp(-meanDB/20)));
+}
+
+async function encodeVoiceAdaptive(buffer){
+ msg('Адаптивно подбираю минимальный битрейт голоса: проверяю короткие фрагменты…');
+ const ch=Math.min(2,buffer.numberOfChannels),probeSource=makeVoiceProbe(buffer),probe=await resample(probeSource,ch,48000),probe16=await resample(probeSource,ch,16000);
+ const decodeCtx=new AudioContext();
+ const rates=ch===1?[12,16,20,24,28,32,36,40,44,48,50,52,54,56,60,64,72,80,96,112,128]:[16,20,24,28,32,36,40,44,48,52,56,60,64,72,80,96,112,128];
+ const target=92.5,minAccept=90;let fallback=null,selected=null;const tested=[];
+ try{
+  for(let i=0;i<rates.length;i++){
+   const rate=rates[i];
+   msg(`Подбор качества голоса: ${rate} кбит/с · тест ${i+1}/${rates.length}…`);
+   let score;
+   try{
+    const sample=await encodeOpusAtRate(probe,rate),decoded=await decodeCtx.decodeAudioData(await sample.arrayBuffer());
+    score=await spectralSimilarity(probe16,decoded);
+   }catch(e){if(/not supported|support|unsupported/i.test(e.message||''))continue;throw e}
+   tested.push({rate,score});progress(2+10*(i+1)/rates.length);
+   if(score>=minAccept&&!fallback)fallback={bitrate:rate,similarity:score};
+   if(score>=target){selected={bitrate:rate,similarity:score};break}
+  }
+ }finally{await decodeCtx.close()}
+ if(!selected)selected=fallback;
+ let warning='';
+ if(!selected){selected={bitrate:128,similarity:tested.length?tested[tested.length-1].score:0};warning='Даже 128 кбит/с не достигли целевого спектрального сходства 90%; возможны заметные отличия.'}
+ else if(selected.similarity<target)warning=`Цель ${target}% не достигнута; выбран минимальный вариант, прошедший порог ${minAccept}%.`;
+ msg(`Выбран Opus ${selected.bitrate} кбит/с · оценка спектрального сходства ${selected.similarity.toFixed(1)}%. Кодирую полную дорожку…`);
+ const blob=await encodeOpusAtRateFromSource(buffer,selected.bitrate);
+ return {blob,bitrate:selected.bitrate,similarity:selected.similarity,target,warning,tested};
+}
+
+
+async function encodeMusicAdaptive(buffer){
+ const ch=Math.min(2,buffer.numberOfChannels),probeSource=makeVoiceProbe(buffer);
+ const probe48=await resample(probeSource,ch,48000),probe16=await resample(probeSource,ch,16000);
+ const decodeCtx=new AudioContext();
+ const rates=ch===1?[48,56,64,72,80,88,96,104,112,128,144,160]:[64,72,80,88,96,104,112,128,144,160,176,192];
+ const target=92.5,minAccept=90;let fallback=null,selected=null;
+ try{
+  for(let i=0;i<rates.length;i++){
+   const rate=rates[i];msg(`Проверяю Opus для музыки: ${rate} кбит/с · тест ${i+1}/${rates.length}…`);
+   try{
+    const sample=await encodeOpusAtRate(probe48,rate);
+    const decoded=await decodeCtx.decodeAudioData(await sample.arrayBuffer());
+    const score=await spectralSimilarity(probe16,decoded);
+    if(score>=minAccept&&!fallback)fallback={bitrate:rate,similarity:score};
+    if(score>=target){selected={bitrate:rate,similarity:score};break}
+   }catch(e){if(!/not supported|support|unsupported/i.test(e.message||''))throw e}
+   progress(65+20*(i+1)/rates.length);
+  }
+ }finally{await decodeCtx.close()}
+ if(!selected)selected=fallback;
+ if(!selected)selected={bitrate:192,similarity:0};
+ msg(`Музыкальный Opus: ${selected.bitrate} кбит/с · спектральная оценка ${selected.similarity.toFixed(1)}%.`);
+ const blob=await encodeOpusAtRateFromSource(buffer,selected.bitrate);
+ return {blob,...selected,target};
+}
+
+// Direct full-mix modes preserve UMF09 container compatibility.
+async function compactMix(a,b){
+ if(!b)return a;
+ const rate=48000,ch=Math.min(2,Math.max(a.numberOfChannels,b.numberOfChannels));
+ const ctx=new OfflineAudioContext(ch,Math.ceil(Math.max(a.duration,b.duration)*rate),rate);
+ for(const source of [a,b]){const node=ctx.createBufferSource(),gain=ctx.createGain();node.buffer=source;gain.gain.value=.5;node.connect(gain);gain.connect(ctx.destination);node.start()}
+ return ctx.startRendering();
+}
+async function compactEncode(buffer,profile){
+ let bitrate=Number(profile),similarity=null,warning='';
+ const channels=profile==='8'?1:Math.min(2,buffer.numberOfChannels);
+ if(profile==='compact'){
+  const probe=makeVoiceProbe(buffer),reference=await resample(probe,channels,16000),ctx=new AudioContext();
+  const rates=[16,20,24,28,32,40,48];let best=null,selected=null;
+  try{for(let i=0;i<rates.length;i++){
+   const rate=rates[i];msg(`Компактный режим: проверяю ${rate} кбит/с…`);progress(10+25*i/rates.length);
+   try{const blob=await encodeOpusAtRateFromSource(probe,rate,{channels,longFrames:true});const decoded=await ctx.decodeAudioData(await blob.arrayBuffer());const score=await spectralSimilarity(reference,decoded);
+    if(!best||score>best.score)best={rate,score};if(score>=85){selected={rate,score};break}
+   }catch(e){if(!/support|not supported/i.test(e.message||''))throw e}
+  }}finally{await ctx.close()}
+  if(!selected){selected=best;if(!selected)throw Error('Ни один компактный битрейт не поддерживается браузером.');warning='Целевая спектральная оценка 85% не достигнута; выбран лучший из проверенных вариантов.'}
+  bitrate=selected.rate;similarity=selected.score;
+ }
+ if(![8,16,20,24,28,32,40,48].includes(bitrate))throw Error('Неизвестный режим сжатия.');
+ msg(`Кодирую полный микс: ${bitrate} кбит/с · ${channels===1?'моно':'стерео'}…`);
+ const blob=await encodeOpusAtRateFromSource(buffer,bitrate,{channels,longFrames:true,onProgress:f=>progress(35+60*f)});
+ return {blob,bitrate,channels,similarity,warning};
+}
+async function encodeCompactFile(file,manualVoice,profile){
+ msg('Читаю исходный микс…');progress(5);
+ const a=await readAudio(file),b=manualVoice?await readAudio(manualVoice):null;
+ if(a.duration>1800||(b&&b.duration>1800))throw Error('Максимум 30 минут.');
+ const mix=await compactMix(a,b),out=await compactEncode(mix,profile);
+ let result=await makeUMF09(out.blob,null,1,5,0),mode='Opus VBR';
+ // If the original is already smaller, keep it bit-for-bit rather than increase size.
+ const original=await makeUMF09(file,manualVoice||null,2,mimeID(file,file.name),manualVoice?mimeID(manualVoice,manualVoice.name):0);
+ if(original.size<result.size){result=original;mode='Оригинал (уже меньше)'}
+ return {...out,result,mode,duration:mix.duration};
+}
+
+const UMF09_MAGIC=Uint8Array.from([85,77,70,48,57,1,0,0]);
+const UMF09_LEGACY=Uint8Array.from([85,77,70,48,57,0,0,0]);
+const MIME_IDS={'audio/mpeg':1,'audio/wav':2,'audio/x-wav':2,'audio/ogg':3,'audio/mp4':4,'audio/webm':5,'audio/flac':6,'audio/aac':7};
+const MIME_TYPES={1:'audio/mpeg',2:'audio/wav',3:'audio/ogg',4:'audio/mp4',5:'audio/webm',6:'audio/flac',7:'audio/aac'};
+function mimeID(blob,name=''){
+ const t=(blob?.type||'').toLowerCase().split(';')[0];
+ if(MIME_IDS[t])return MIME_IDS[t];
+ const ext=(name.split('.').pop()||'').toLowerCase();
+ return ({mp3:1,wav:2,ogg:3,opus:3,m4a:4,mp4:4,webm:5,flac:6,aac:7})[ext]||0;
+}
+function mimeType(id){return MIME_TYPES[id]||'application/octet-stream'}
+async function makeUMF09(musicBlob,voiceBlob,mode,musicMime,voiceMime){
+ const voice=voiceBlob&&voiceBlob.size?voiceBlob:new Blob();
+ const header=new Uint8Array(28);header.set(UMF09_MAGIC,0);
+ header[8]=mode;header[9]=musicMime;header[10]=voiceMime||0;
+ const dv=new DataView(header.buffer);dv.setBigUint64(12,BigInt(musicBlob.size),true);dv.setBigUint64(20,BigInt(voice.size),true);
+ return new Blob([header,musicBlob,voice],{type:'application/octet-stream'});
+}
+async function readUMF09(file){
+ const prefix=new Uint8Array(await file.slice(0,8).arrayBuffer());
+ const eq=(b)=>prefix.length>=b.length&&b.every((v,i)=>prefix[i]===v);
+ if(eq(UMF09_LEGACY)){
+  if(file.size<16)throw Error('Повреждённый старый UMF09.');
+  const h=await file.slice(0,16).arrayBuffer(),dv=new DataView(h),len=Number(dv.getBigUint64(8,true));
+  if(!Number.isSafeInteger(len)||len!==file.size-16)throw Error('Неверная длина старого UMF09.');
+  return {mode:1,music:file.slice(16,file.size,'audio/webm'),voice:null,musicExt:'webm',voiceExt:'webm'};
+ }
+ if(!eq(UMF09_MAGIC))return null;
+ if(file.size<28)throw Error('Повреждённый заголовок UMF09.');
+ const h=await file.slice(0,28).arrayBuffer(),bytes=new Uint8Array(h),dv=new DataView(h);
+ const mode=bytes[8],musicMime=bytes[9],voiceMime=bytes[10];
+ const ml=Number(dv.getBigUint64(12,true)),vl=Number(dv.getBigUint64(20,true));
+ if(!Number.isSafeInteger(ml)||!Number.isSafeInteger(vl)||ml<1||vl<0||28+ml+vl!==file.size)throw Error('Неверные размеры дорожек UMF09.');
+ if(mode!==1&&mode!==2)throw Error('Неизвестный режим UMF09.');
+ const musicType=mode===1?'audio/webm':mimeType(musicMime),voiceType=mode===1?'audio/webm':mimeType(voiceMime);
+ const music=file.slice(28,28+ml,musicType);
+ const voice=vl?file.slice(28+ml,file.size,voiceType):null;
+ const ext=t=>({1:'mp3',2:'wav',3:'ogg',4:'m4a',5:'webm',6:'flac',7:'aac'}[t]||'bin');
+ return {mode,music,voice,musicExt:mode===1?'webm':ext(musicMime),voiceExt:mode===1?'webm':ext(voiceMime)};
+}
+
+
+function wave(a){const raw=pcm(a),b=new ArrayBuffer(44),d=new DataView(b),w=(i,s)=>{for(let k=0;k<s.length;k++)d.setUint8(i+k,s.charCodeAt(k))};w(0,'RIFF');d.setUint32(4,36+raw.byteLength,true);w(8,'WAVE');w(12,'fmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,a.numberOfChannels,true);d.setUint32(24,a.sampleRate,true);d.setUint32(28,a.sampleRate*a.numberOfChannels*2,true);d.setUint16(32,a.numberOfChannels*2,true);d.setUint16(34,16,true);w(36,'data');d.setUint32(40,raw.byteLength,true);return new Blob([b,raw],{type:'audio/wav'})}
+const ascii=(a)=>new TextDecoder().decode(a);
+async function decode08(file,bankFile){
+ if(file.size>100*1024*1024)throw Error('Файл UMF08 слишком большой для веб-версии.');
+ const raw=new Uint8Array(await file.arrayBuffer());if(ascii(raw.subarray(0,8))!=='UMF08\0\0\0')throw Error('Неизвестный формат UMF.');
+ const reader=new Blob([raw.subarray(8)]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();let parts=[],total=0;
+ try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.length;if(total>192*1024*1024)throw Error('Слишком много распакованных данных.');parts.push(value)}}finally{await reader.cancel().catch(()=>{})}
+ const data=cat(...parts),dv=new DataView(data.buffer);let p=16;if(data.length<52)throw Error('Повреждён заголовок UMF08.');
+ const id=data.slice(0,16),u32=()=>{let x=dv.getUint32(p,true);p+=4;return x},[base,r,ch,n,frames,vs,custom,symbols,bitLen]=Array.from({length:9},u32);
+ if(r!==32000||ch<1||ch>2||n<1||n>32000*60*10||frames!==Math.ceil(n/1024)+1||base>140000||custom>160000-base||custom>frames*ch||symbols<1||symbols>base+custom+1||!bitLen||bitLen>64*1024*1024||vs>64*1024*1024||p+custom*2048>data.length)throw Error('Некорректный заголовок UMF08 или длительность больше 10 минут.');
+ let bank=null;
+ if(base){if(!bankFile)throw Error('Выбери совместимую библиотеку sounds.umfb08 и снова нажми на файл.');if(bankFile.size>24+160000*2048)throw Error('Библиотека слишком большая.');bank=new Uint8Array(await bankFile.arrayBuffer());let legacy=Array.from(id,x=>x.toString(16).padStart(2,'0')).join('')==='8e38e8b258e68217fe7e878f6d7832db'&&base===464;
+ if(ascii(bank.subarray(0,8))!=='UMFB08\0\0'||(bank.length-24)%2048!==0||bank.length<24+base*2048||(!legacy&&!id.every((v,i)=>v===bank[8+i])))throw Error('Несовместимая библиотека UMF08.');}
+ const customOff=p;p+=custom*2048;const codes=[],used=new Set();
+ function varint(){let x=0,m=1;for(let i=0;i<5;i++){if(p>=data.length)throw Error('Обрыв таблицы ID');let b=data[p++];x+=(b&127)*m;if(!(b&128))return x;m*=128}throw Error('Неверный ID')}
+ for(let i=0;i<symbols;i++){let id=varint(),len=data[p++];if(id>base+custom||!len||len>56||used.has(id))throw Error('Неверная таблица кодов');used.add(id);codes.push({id,len})}
+ codes.sort((a,b)=>a.len-b.len||a.id-b.id);let code=0n,last=0,maps=Array.from({length:57},()=>new Map());for(let i=0;i<codes.length;i++){let {id,len}=codes[i];if(i)code=(code+1n)<<BigInt(len-last);if(code>=1n<<BigInt(len))throw Error('Повреждённая таблица Хаффмана');maps[len].set(code,id);last=len}
+ if(p+bitLen+vs!==data.length)throw Error('Неверный размер потока UMF08');let bits=data.subarray(p,p+bitLen),bitPos=0;const get=()=>{if(bitPos>=bits.length*8)throw Error('Обрыв UMF08');let x=(bits[bitPos>>3]>>(7-(bitPos&7)))&1;bitPos++;return x};
+ const pcm=new Float32Array(n*ch),win=Array.from({length:2048},(_,i)=>.5-.5*Math.cos(2*Math.PI*i/2048));const sign=x=>x>127?x-256:x;
+ for(let t=0;t<frames;t++){for(let c=0;c<ch;c++){let key=0n,s=-1;for(let l=1;l<=last;l++){key=key*2n+BigInt(get());if(maps[l].has(key)){s=maps[l].get(key);break}}if(s<0)throw Error('Неизвестный код');if(!s)continue;let mod=0;for(let i=0;i<16;i++)mod=mod*2+get();const gain=2**(-14+(mod>>7)*16/511),ratio=.97+(mod&127)*.06/127,buf=s<=base?bank:data,off=s<=base?24+(s-1)*2048:customOff+(s-base-1)*2048;
+ for(let i=0;i<2048;i++){let pos=t*1024-1024+i;if(pos<0||pos>=n)continue;let q=Math.min(2047,Math.max(0,1023.5+(i-1023.5)*ratio)),lo=Math.floor(q),hi=Math.min(lo+1,2047),a=sign(buf[off+lo]),b=sign(buf[off+hi]);pcm[pos*ch+c]+=(a+(b-a)*(q-lo))/127*gain*win[i]}}
+ if(t%250===0){progress(t/frames*90);await new Promise(r=>setTimeout(r,0))}}
+ const wavBuffer=new ArrayBuffer(44+pcm.length*2),w=new DataView(wavBuffer);const str=(i,s)=>{for(let k=0;k<s.length;k++)w.setUint8(i+k,s.charCodeAt(k))};str(0,'RIFF');w.setUint32(4,wavBuffer.byteLength-8,true);str(8,'WAVEfmt ');w.setUint32(16,16,true);w.setUint16(20,1,true);w.setUint16(22,ch,true);w.setUint32(24,r,true);w.setUint32(28,r*ch*2,true);w.setUint16(32,ch*2,true);w.setUint16(34,16,true);str(36,'data');w.setUint32(40,pcm.length*2,true);for(let i=0;i<pcm.length;i++)w.setInt16(44+2*i,Math.round(Math.max(-1,Math.min(.999969,pcm[i]))*32768),true);
+ return {music:new Blob([wavBuffer],{type:'audio/wav'}),voice:vs?new Blob([data.subarray(p+bitLen)],{type:'audio/webm'}):null,musicExt:'wav',voiceExt:'webm'};
+}
+const $=id=>document.getElementById(id);
+let locked=false,result=null,tracks=[],current=-1,url=null;
+const msg=s=>$('status').textContent=s,progress=n=>$('progress').value=n;
+const fmt=n=>n>=1048576?(n/1048576).toFixed(2)+' МБ':(n/1024).toFixed(1)+' КБ';
+function dl(b,n){const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=n;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000)}
+function lock(v){locked=v;for(let id of ['encode','source','profile','tracksFile','bank','prev','next'])$(id).disabled=v||(['prev','next'].includes(id)&&tracks.length<2);$('save').disabled=v||!result;render()}
+async function task(fn){if(locked)return;lock(true);progress(0);try{await fn();progress(100)}catch(e){msg('Ошибка: '+e.message)}finally{lock(false)}}
+$('encode').onclick=()=>task(async()=>{let f=$('source').files[0];if(!f)throw Error('Выбери исходный файл.');result=null;$('result').textContent='';let mode=$('profile').value,info;if(mode==='original'){if(!mimeID(f,f.name))throw Error('Неизвестный аудиоформат.');info={result:await makeUMF09(f,null,2,mimeID(f,f.name),0),mode:'Без перекодирования'}}else{info=await encodeCompactFile(f,null,mode)}result={blob:info.result,name:f.name.replace(/\.[^.]+$/,'')+'.umf'};$('result').textContent=fmt(f.size)+' → '+fmt(result.blob.size)+' · '+info.mode+(info.bitrate?' · '+info.bitrate+' кбит/с':'')+(info.similarity!=null?' · спектральное сходство '+info.similarity.toFixed(1)+'%':'');msg('UMF09 готов. '+(info.warning||''));});
+$('save').onclick=()=>result&&dl(result.blob,result.name);
+$('source').onchange=()=>{result=null;$('save').disabled=true;$('result').textContent=''};
+function render(){const root=$('tracks');root.replaceChildren();tracks.forEach((f,i)=>{const b=document.createElement('button');b.textContent=(i+1)+'. '+f.name;b.className=i===current?'active':'';b.disabled=locked;b.onclick=()=>load(i,true);root.append(b)})}
+function load(i,autoplay){if(!tracks[i])return;return task(async()=>{const f=tracks[i];current=i;render();$('player').pause();$('player').removeAttribute('src');$('player').load();if(url){URL.revokeObjectURL(url);url=null}$('music').disabled=$('voice').disabled=true;msg('Открываю '+f.name+'…');let parsed;
+ if(/\.umf$/i.test(f.name)){parsed=await readUMF09(f)||await decode08(f,$('bank').files[0]);}else{parsed={music:f,voice:null,musicExt:f.name.split('.').pop()}};
+ let mixed=parsed.music,ext=parsed.musicExt;if(parsed.voice){const [a,b]=await Promise.all([readAudio(parsed.music),readAudio(parsed.voice)]),ch=Math.min(2,Math.max(a.numberOfChannels,b.numberOfChannels)),rate=32000,ctx=new OfflineAudioContext(ch,Math.ceil(Math.max(a.duration,b.duration)*rate),rate);for(let buf of [a,b]){let source=ctx.createBufferSource();source.buffer=buf;source.connect(ctx.destination);source.start()}let mix=await ctx.startRendering();let peak=1;for(let c=0;c<ch;c++)for(let v of mix.getChannelData(c))peak=Math.max(peak,Math.abs(v));if(peak>1)for(let c=0;c<ch;c++){let d=mix.getChannelData(c);for(let j=0;j<d.length;j++)d[j]/=peak}mixed=wave(mix);ext='wav'}
+ url=URL.createObjectURL(mixed);$('player').src=url;const stem=f.name.replace(/\.[^.]+$/,'');$('music').disabled=false;$('music').onclick=()=>dl(mixed,stem+'.'+ext);$('voice').disabled=!parsed.voice;$('voice').onclick=()=>parsed.voice&&dl(parsed.voice,stem+'_voice.'+parsed.voiceExt);msg('Готово: '+f.name);if(autoplay)await $('player').play().catch(()=>msg('Файл готов. Нажми ▶ для воспроизведения.'));});}
+$('tracksFile').onchange=()=>{let newFiles=Array.from($('tracksFile').files);if(!newFiles.length)return;let start=tracks.length;tracks.push(...newFiles);render();load(start,false)};
+$('prev').onclick=()=>load((current-1+tracks.length)%tracks.length,true);$('next').onclick=()=>load((current+1)%tracks.length,true);$('player').onended=()=>{if(current+1<tracks.length)load(current+1,true)};
+
+</script></body></html>
