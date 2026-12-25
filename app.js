@@ -52,6 +52,49 @@ function speak(m){
  let mine=m.color!==user
  quote=g.isCheckmate()?(mine?'Мат. Теперь можно и поспать.':'Ты его избил. Мяу…'):g.isDraw()?'Ничья. У каждого по половине коробки.':g.inCheck()?(mine?'Тук-тук. Король дома?':'Мои усы почувствовали шах.') :m.captured==='q'?(mine?'Ферзь упал со стола. Сам.':'Эй, это была моя любимая фигура!'):m.captured?(mine?'Хрум.':'Верни, я ещё играю.'):m.isKingsideCastle()||m.isQueensideCastle()?'За пешками уютно, да?':['Мяу.','Я всего лишь кот с одним очком рейтинга.','Кажется, я нашёл лазейку.','Слон ходит по диагонали. Я тоже.','У тебя план, а у меня девять жизней.','Тихо. Я считаю варианты.'][history().length%6]
 }
+let queue=null,origin='',sound=localStorage.getItem('rcSound')!=='off',audio,judge,marks={},epoch=0
+const cell=s=>$('board').querySelector('[data-s="'+s+'"]')
+function unlock(){try{audio??=new AudioContext();if(audio.state==='suspended')audio.resume().catch(()=>{})}catch{}}
+document.addEventListener('pointerdown',unlock,true);document.addEventListener('keydown',e=>{unlock();if(e.key==='Escape')clearQ()})
+function soundLabel(){$('sound').textContent=sound?'🔊':'🔇';$('sound').setAttribute('aria-pressed',String(sound))}
+$('sound').onclick=()=>{sound=!sound;localStorage.setItem('rcSound',sound?'on':'off');soundLabel();if(sound)tone(650,.09)}
+soundLabel()
+function tone(freq,duration,delay=0,end=freq,volume=.12){
+ if(!audio||!sound)return
+ const o=audio.createOscillator(),v=audio.createGain(),t=audio.currentTime+delay;o.type='sine';o.frequency.setValueAtTime(freq,t);o.frequency.exponentialRampToValueAtTime(end,t+duration);v.gain.setValueAtTime(.0001,t);v.gain.exponentialRampToValueAtTime(volume,t+.003);v.gain.exponentialRampToValueAtTime(.0001,t+duration);o.connect(v).connect(audio.destination);o.start(t);o.stop(t+duration+.01)
+}
+function paintQ(){for(let el of $('board').children)el.classList.toggle('queued',[origin,queue?.from,queue?.to].includes(el.dataset.s));$('cancelQ').hidden=!origin&&!queue;$('cancelQ').textContent='Отменить премув '+(origin||queue?.from+' → '+queue?.to)+' ×'}
+function clearQ(){origin='';queue=null;paintQ()}
+$('cancelQ').onclick=clearQ
+$('board').oncontextmenu=e=>{e.preventDefault();clearQ()}
+function resetFX(){epoch++;judge?.terminate();judge=null;marks={};clearQ();document.querySelectorAll('.rcfx').forEach(e=>e.remove())}
+const dest=m=>m.isKingsideCastle()?'g'+m.from[1]:m.isQueensideCastle()?'c'+m.from[1]:m.to
+function animate(el,frames,d=200){if(!el||matchMedia('(prefers-reduced-motion: reduce)').matches)return;el.animate(frames,{duration:d,easing:'ease-out'})}
+function moveFX(m){
+ const to=dest(m),sq=cell(to)
+ function slide(a,b){const x=cell(a).getBoundingClientRect(),y=cell(b).getBoundingClientRect();let el=cell(b).querySelector('img');if(!el)return;el.style.position='relative';el.style.zIndex=4;animate(el,[{transform:'translate('+(x.left-y.left)+'px,'+(x.top-y.top)+'px)'},{transform:'none'}],170);setTimeout(()=>el.style.zIndex='',185)}
+ slide(m.from,to)
+ if(m.isKingsideCastle()||m.isQueensideCastle()){let k=m.isKingsideCastle();slide(variant?m.to:(k?'h':'a')+to[1],(k?'f':'d')+to[1]);tone(420,.09,.11,140)}
+ if(m.captured){let ghost=document.createElement('img');ghost.src=pieces[(m.color==='w'?'b':'w')+m.captured];ghost.className='rcfx';ghost.style.cssText='position:absolute;inset:0;pointer-events:none';cell(m.isEnPassant()?m.to[0]+m.from[1]:to).append(ghost);animate(ghost,[{opacity:1},{opacity:0,transform:'scale(.3) rotate(18deg)'}],180);setTimeout(()=>ghost.remove(),180);tone(220,.16,0,66);tone(740,.08,.04,120)}
+ else tone(m.color===user?540:420,.1,0,125)
+ if(g.inCheck()){let king=g.board().flat().find(p=>p?.type==='k'&&p.color===g.turn()),mate=g.isCheckmate();if(king)animate(cell(king.square),[{boxShadow:'inset 0 0 0 #f43'},{boxShadow:'inset 0 0 45px 12px #fb244c',transform:'scale(.91)'},{boxShadow:'none',transform:'none'}],mate?1000:500);tone(860,.22,.11,480);if(mate){tone(370,.55,.26,160);animate($('board'),[{filter:'brightness(1)'},{filter:'brightness(1.25)'},{filter:'brightness(1)'}],720)}}
+}
+function gradeLive(m,n){
+ judge?.terminate();let w=judge=new Worker('./stockfish-17.1-lite-single-03e3232.js'),id=epoch,rows={},before
+ const stop=()=>{w.terminate();if(judge===w)judge=null}
+ function run(fen){rows={};w.postMessage('position fen '+fen);w.postMessage('go depth 11')}
+ w.onerror=stop
+ w.onmessage=e=>{if(epoch!==id||w!==judge)return;let s=String(e.data),a=s.match(/multipv (\d+) score (cp|mate) (-?\d+).*? pv (\S+)/)
+ if(a)rows[a[1]]={move:a[4],score:a[2]==='cp'?+a[3]:Math.sign(+a[3])*(100000-Math.abs(+a[3]))}
+ if(!s.startsWith('bestmove'))return
+ if(!before){before=Object.values(rows);if(!before.length)return stop();if(!new Chess(m.after).isGameOver()){run(m.after);return}rows={}}
+ stop();if(history()[n-1]?.after!==m.after||review&&!ended())return
+ let r=describe(m,before,rows[1]?-rows[1].score:0);if(r.index>1)return
+ marks[n-1]=r;draw();let t=grades[r.index];tone(r.index?720:1100,.34,0,r.index?840:1470);tone(r.index?1080:1650,.38,.09)
+ if(pos===n||pos===n+1){let el=cell(dest(m));if(pos===n+1&&g.get(dest(m))?.color!==user)return;let b=document.createElement('strong');b.className='rcfx';b.style.cssText='--c:'+t[2]+';z-index:7';b.textContent=t[0];b.title=t[1];el.append(b);animate(b,[{transform:'scale(.2)'},{transform:'scale(1.25)'},{transform:'scale(1)'}],350);setTimeout(()=>b.remove(),1900)}}
+ w.postMessage('uci');w.postMessage('setoption name UCI_Chess960 value '+variant);w.postMessage('setoption name MultiPV value 2');run(m.before)
+}
+
 function draw(){
  let h=history(),now=pos===h.length,cur=now?g:new Chess(h[pos].before),last=h[pos-1],r=report[pos-1],moves=sel?cur.moves({square:sel,verbose:true}):[]
  let lastDest=last&&(last.isKingsideCastle()?'g'+last.from[1]:last.isQueensideCastle()?'c'+last.from[1]:last.to)
@@ -72,13 +115,13 @@ function draw(){
  let me=c===user,name=imported?(c==='w'?'Белые':'Чёрные'):me?'RaceCon':cat?'Mittens · 1 Эло':'Бот · '+elo
  $(flip===(c==='w')?'top':'bottom').innerHTML='<span class="avatar">'+(cat&&!me&&!imported?'<img src="mittens.png" alt="">':c==='w'?'♔':'♚')+'</span>'+name+'<small>'+(c==='w'?'Белые':'Чёрные')+'</small>'+(cur.turn()===c&&!ended()&&!cur.isGameOver()?'<span class="push turn">'+(cur.inCheck()?'Шах':'Ход')+'</span>':'')+(timed&&!imported?'<span class="clock" id="clock-'+c+'"></span>':'')
  }
- drawClocks();$('modebadge').textContent=(variant?'Chess960'+(positionNumber===null?'':' · #'+positionNumber):'Классика')+(timed&&!imported?' · 3+2':'');
+ paintQ();drawClocks();$('modebadge').textContent=(variant?'Chess960'+(positionNumber===null?'':' · #'+positionNumber):'Классика')+(timed&&!imported?' · 3+2':'');
  $('status').textContent=ended()&&!review?(flagResult?'Время истекло':g.isCheckmate()?'Мат':'Ничья'):review?'Разбор партии':!now?'Просмотр':g.turn()===user?'Твой ход':'Ход бота'
  $('badge').textContent=review?(imported?'PGN':result()):cat?'Mittens':'Эло '+elo
  $('feed').textContent=progress||(flagResult?'Флаг упал · '+flagResult:review?(g.isCheckmate()?'Мат · ':'')+'Stockfish 17.1 · глубина 11':!now?'Вернись к последнему ходу для игры':busy?'Stockfish думает…':(variant?'Рокировка: нажми короля, затем свою ладью.':'Нажми на фигуру и выбери поле'))
  if(cat&&!imported&&now&&!progress&&!flagResult&&(!review||ended()))$('feed').textContent='Mittens · '+quote
  let movesMarkup=h.map((m,i)=>{
- let a=report[i],t=a?grades[a.index]:null
+ let a=report[i]||marks[i],t=a?grades[a.index]:null
  return (i%2?'':'<div><small>'+(i/2+1)+'.</small>')+'<button data-i="'+(i+1)+'" class="'+(pos===i+1?'active':'')+'">'+m.san+(t?'<b title="'+t[1]+'" style="color:'+t[2]+'">'+t[0]+'</b>':'')+'</button>'+(i%2||i===h.length-1?'</div>':'')
  }).join('')||'<p>Здесь появятся ходы партии</p>'
  if($('moves').dataset.signature!==movesMarkup){$('moves').dataset.signature=movesMarkup;$('moves').innerHTML=movesMarkup}
@@ -100,12 +143,20 @@ $('flip').onclick=()=>{flip=!flip;draw()}
 function play(m){
  if(ended()||checkFlag())return
  if(timed&&!clock.move(g.turn())){checkFlag();return}
- g.move(m);if(cat)speak(m);sel='';pos=history().length;
+ document.querySelectorAll('strong.rcfx').forEach(e=>e.remove());m=g.move(m);if(cat)speak(m);sel='';pos=history().length;
  if(ended()){clock.pause();g.header('Result',result());draw();analyse()}
  else{draw();if(g.turn()!==user)bot()}
+ moveFX(m)
+ if(m.color===user)gradeLive(m,pos)
+ else if(queue){let q=queue;clearQ();if(!ended()){let next=g.moves({verbose:true}).find(x=>x.from===q.from&&x.to===q.to&&(!x.promotion||x.promotion==='q'));if(next){let fen=g.fen();setTimeout(()=>{if(g.fen()===fen&&!review&&!busy&&user===g.turn())play(next)},175)}}}
+
 }
 $('board').onclick=e=>{
  let s=e.target.closest('[data-s]')?.dataset.s
+ if(s&&!review&&!ended()&&!imported&&pos===history().length&&g.turn()!==user){
+ if(!origin){clearQ();if(g.get(s)?.color===user)origin=s}
+ else{if(s!==origin)queue={from:origin,to:s};origin=''}
+ paintQ();return}
  if(!s||ended()||checkFlag()||busy||review||pos!==history().length||g.turn()!==user)return
  let legal=sel?g.moves({square:sel,verbose:true}):[]
  let opts=legal.filter(m=>m.to===s)
@@ -136,7 +187,7 @@ function describe(m,a,after){
  let white=score*(m.color==='w'?1:-1)
  return {index,why,best:bestSAN,white,score:Math.abs(white)>9000?'Мат '+(white>0?'белых над чёрными':'чёрных над белыми'):(white>0?'+':'')+(white/100).toFixed(2)}
 }
-async function analyse(){
+async function analyse(){clearQ();
  let h=history();if(!h.length)return;clock.pause();sel=''
  let id=engine();report=[];review=true;busy=true;progress='Анализ 0 / '+h.length;draw()
  let prev=await search(h[0].before,11,2);if(id!==seq)return
@@ -149,7 +200,7 @@ async function analyse(){
  }
  busy=false;progress='';draw()
 }
-function resume(){engine();review=false;report=[];progress='';busy=false;if(timed&&!ended()&&!imported)clock.start(g.turn());seek(history().length);if(!ended()&&g.turn()!==user)bot()}
+function resume(){resetFX();engine();review=false;report=[];progress='';busy=false;if(timed&&!ended()&&!imported)clock.start(g.turn());seek(history().length);if(!ended()&&g.turn()!==user)bot()}
 $('analyse').onclick=()=>review&&!imported&&!ended()?resume():analyse()
 $('undo').onclick=()=>{let n=0;if(g.undo())n++;if(g.turn()!==user&&g.undo())n++;if(timed)clock.undo(n);resume()}
 $('new').onclick=()=>$('settings').showModal()
@@ -177,7 +228,7 @@ async function copyPGN(e){
  catch{openPGN();let a=$('notation');a.focus();a.select();a.setSelectionRange(0,txt.length);let ok=false;try{ok=document.execCommand('copy')}catch{}$('error').textContent=ok?'PGN скопирован':'Текст выделен. Выбери «Скопировать» в меню телефона.'}
 }
 $('copy').onclick=$('copy2').onclick=copyPGN
-$('load').onclick=()=>{try{let fresh=new Chess();fresh.loadPgn($('notation').value.trim());if(!fresh.history().length||fresh.history().length>600)throw Error();clock.pause();timed=false;flagResult=null;variant=fresh.chess960||/960|fischer/i.test(fresh.getHeaders().Variant||'');positionNumber=null;g=fresh;imported=true;pos=history().length;sel='';$('pgn').close();analyse()}catch{$('error').textContent='Проверь PGN и порядок ходов. Лимит 600 полуходов.'}}
+$('load').onclick=()=>{try{resetFX();let fresh=new Chess();fresh.loadPgn($('notation').value.trim());if(!fresh.history().length||fresh.history().length>600)throw Error();clock.pause();timed=false;flagResult=null;variant=fresh.chess960||/960|fischer/i.test(fresh.getHeaders().Variant||'');positionNumber=null;g=fresh;imported=true;pos=history().length;sel='';$('pgn').close();analyse()}catch{$('error').textContent='Проверь PGN и порядок ходов. Лимит 600 полуходов.'}}
 $('save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([g.pgn()],{type:'application/x-chess-pgn'}));a.download='RaceCon.pgn';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
 g.header('White','RaceCon','Black','Bot 400','Result','*');engine();draw()
 
