@@ -317,13 +317,13 @@ $('save').onclick=()=>{let a=document.createElement('a');a.href=URL.createObject
 g.header('White','RaceCon','Black','Bot 400','Result','*');engine();draw()
 
 $('demo').onclick=()=>{$('notation').value='1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Qb3 Qe7 8. Nc3 c6 9. Bg5 b5 10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8#';$('load').click()}
-const guest=/^#join=([a-f0-9-]{36})$/.exec(location.hash)?.[1]
+const guest=/^#(?:play|join)=([a-f0-9-]{36})$/.exec(location.hash)?.[1]
 const info=t=>$('info').textContent=t
-function lobby(id){$("manual").hidden=!!id;
+function lobby(id){$("direct").hidden=!!id;$("manual").hidden=!!id;
  $('room').showModal();$('setup').hidden=!!id
  info(id?'Тебя пригласили играть чёрными.':'Ты играешь белыми. Выбери настройки и отправь ссылку другу.')
  $('go').textContent=id?'Присоединиться':'Создать'
- $('go').onclick=()=>connect(id)
+ $('go').onclick=()=>connect(id,null,!id||location.hash.startsWith("#play="))
 }
 $('friend').onclick=()=>active?exitMatch():lobby()
 function exitMatch(){if(ended()||confirm('Завершить соединение и выйти из партии?'))location.replace(location.pathname+'?solo='+Date.now())}
@@ -333,10 +333,10 @@ function dispose(){
 }
 $('room').oncancel=e=>{e.preventDefault();$('leave').click()}
 $('leave').onclick=()=>{dispose();$('room').close();window.history.replaceState(null,'',location.pathname)}
-function connect(id,offer){
+function connect(id,offer,relay=false){$("direct").hidden=true;$("manual").hidden=true;
  if(!offer&&!window.Peer){info('Не загрузился PeerJS. Обнови страницу.');return}
  $('go').disabled=true;$('setup').hidden=true;info('Подключение…')
- const key=crypto.randomUUID(),peer=offer?{destroy:()=>r.pc?.close()}:new Peer('racecon-'+key),r=room={peer}
+ const key=crypto.randomUUID(),peer=relay?new Relay(id||key,!!id):offer?{destroy:()=>r.pc?.close()}:new Peer('racecon-'+key),r=room={peer}
  function fail(){
  if(room!==r)return
  if(active){
@@ -381,7 +381,7 @@ function connect(id,offer){
  if(offer)return; if(id){bind(peer.connect('racecon-'+id,{reliable:true}));return}
  clearTimeout(r.timer)
  info('Отправь ссылку другу. Ждём подключения…')
- $('invite').hidden=false;$('invite').value=location.origin+location.pathname+'#join='+key
+ $('invite').hidden=false;$('invite').value=location.origin+location.pathname+(relay?"#play=":"#join=")+key
  $('go').disabled=false;$('go').textContent='Копировать ссылку'
  $('go').onclick=async()=>{try{await navigator.clipboard.writeText($('invite').value);$('go').textContent='Скопировано ✓'}catch{$('invite').select()}}
  })
@@ -420,8 +420,72 @@ async function manualRTC(r,id,offer,bind,fail){
  }
 }
 $('manual').onclick=()=>connect(null,true)
-if(guest)lobby(guest)
-else if(location.hash.startsWith('#rtc=')){
+$("direct").onclick=()=>connect(null)
+if(location.hash.startsWith('#rtc=')){
  const offer=location.hash.slice(5)
  lobby('manual');$('go').onclick=()=>connect('manual',offer)
 }
+class Relay{
+ constructor(secret,guestSide){
+ this.handlers={}
+ this.start(secret,guestSide).catch(()=>this.handlers.error?.())
+ }
+ on(k,f){this.handlers[k]=f}
+ connect(){return this.channel}
+ destroy(){clearInterval(this.ping);this.ws?.close()}
+ async start(secret,side){
+ const enc=new TextEncoder(),dec=new TextDecoder(),bytes=s=>enc.encode(s)
+ const hash=async s=>new Uint8Array(await crypto.subtle.digest('SHA-256',bytes(s)))
+ const key=await crypto.subtle.importKey('raw',await hash('key'+secret),'AES-GCM',false,['encrypt','decrypt'])
+ const name='rcchess/'+Array.from(await hash('topic'+secret)).map(x=>x.toString(16).padStart(2,'0')).join('')+'/'
+ const ws=this.ws=new WebSocket('wss://broker.emqx.io:8084/mqtt','mqtt')
+ ws.binaryType='arraybuffer'
+ const str=s=>[0,s.length,...bytes(s)]
+ const packet=(type,data)=>{
+ let n=data.length,len=[]
+ do{len.push(n%128+(n>=128?128:0));n>>=7}while(n)
+ ws.send(new Uint8Array([type,...len,...data]))
+ }
+ let tx=Promise.resolve(),rx=Promise.resolve(),out=0,inc=0,last=Date.now(),joined=false
+ const handlers={},self=crypto.randomUUID()
+ let partner
+ const send=d=>{
+ tx=tx.then(async()=>{
+ const iv=crypto.getRandomValues(new Uint8Array(12))
+ const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,bytes(JSON.stringify([side,self,out++,d])))
+ packet(48,[...str(name+(side?'w':'b')),...iv,...new Uint8Array(data)])
+ }).catch(()=>this.destroy())
+ }
+ const channel=this.channel={on:(k,f)=>handlers[k]=f,send,close:()=>this.destroy()}
+ const receive=async data=>{
+ let msg
+ try{msg=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12)},key,data.slice(12))))}catch{return}
+ const [other,who,n,d]=msg
+ if(other===side||partner&&who!==partner||n!==inc)return
+ partner=who;inc++;last=Date.now()
+ if(!side&&!joined&&d.hello){last=Date.now();joined=true;this.handlers.connection(channel);handlers.open();return}
+ if(d.ping)return
+ handlers.data?.(d)
+ }
+ ws.onopen=()=>packet(16,[...str('MQTT'),4,2,0,60,...str(self.slice(0,21))])
+ ws.onclose=()=>{clearInterval(this.ping);if(handlers.close)handlers.close();else this.handlers.error()}
+ ws.onmessage=e=>{
+ const a=new Uint8Array(e.data)
+ for(let i=0;i<a.length;){
+ const type=a[i++]>>4
+ let size=0,m=1,b
+ do{b=a[i++];size+=(b&127)*m;m*=128}while(b&128)
+ const data=a.slice(i,i+size);i+=size
+ if(type===2)packet(130,[0,1,...str(name+(side?'b':'w')),0])
+ if(type===9){
+ if(data[2]===128)return this.destroy()
+ this.handlers.open()
+ if(side){joined=true;send({hello:true})}
+ this.ping=setInterval(()=>{if(joined&&Date.now()-last>65000)this.destroy();else if(joined)send({ping:true});else packet(192,[])},15000)
+ }
+ if(type===3&&data.length<2048)rx=rx.then(()=>receive(data.slice(2+data[0]*256+data[1]))).catch(()=>this.destroy())
+ }
+ }
+ }
+}
+if(guest)lobby(guest)
