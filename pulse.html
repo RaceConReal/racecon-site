@@ -1,0 +1,266 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Pulse — лаборатория редстоуна</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101217;color:#f2f3f6;font:14px Arial,sans-serif;overflow:hidden}header,.row,.tools,button,label,.item{display:flex;align-items:center;gap:10px}header{height:68px;border-bottom:1px solid #2b2e35;background:#17191f;padding:0 24px;gap:18px}b{font-size:21px;letter-spacing:2px}small,.muted{color:#969eaf;font-size:13px}header small{border-left:1px solid #363942;padding:5px 18px}.push{margin-left:auto}button,label,select{cursor:pointer;background:#23262e;color:inherit;border:1px solid #363b45;border-radius:9px;padding:0 13px;height:38px;font:inherit;justify-content:center}button:hover,label:hover,select:hover{background:#363944}button:active{transform:translateY(1px)}.red{background:#e54448;border-color:#fc6064;color:white;font-weight:bold}.red:hover{background:#fa5558}svg{width:18px;height:18px;flex-shrink:0}main{display:grid;grid-template-columns:1fr 306px;height:calc(100dvh - 68px)}section{position:relative;min-width:0;background:radial-gradient(ellipse at 50% 45%,#252933,#11141a 80%)}#view{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}aside{background:#191c22;border-left:1px solid #30333c;display:flex;flex-direction:column;min-height:0}article{padding:23px 20px;border-bottom:1px solid #30333c}h2{font-size:16px;margin:0 0 18px}.item{margin:12px 0;min-height:26px;overflow-wrap:anywhere}.item span{margin-left:auto;font:14px monospace}#list{overflow:auto;flex:1;padding:0 20px 10px}.top{position:absolute;left:24px;top:24px;max-width:65%;pointer-events:none}h1{font-size:23px;margin:0 0 9px;overflow-wrap:anywhere}.tag{display:inline-flex;align-items:center;gap:7px;color:#67ddb1;background:#18332e;padding:6px 9px;border-radius:6px;font-size:12px}.tag:before{content:'';background:currentColor;border-radius:50%;width:7px;height:7px}.tools{position:absolute;bottom:48px;left:50%;transform:translateX(-50%);padding:6px;gap:5px;border:1px solid #393d47;background:#1a1d24;border-radius:14px;box-shadow:0 8px 26px #0005}.tools button{background:transparent;border:none;width:39px;font-size:22px}.tools button:hover,.tools .on{background:#333944}.tools i{height:23px;border-left:1px solid #383d47;margin:0 3px}#tip{position:absolute;bottom:17px;width:100%;text-align:center;pointer-events:none;font-size:13px;color:#abb3c2}.corner{position:absolute;right:20px;top:24px}input[type=range]{accent-color:#f05255;width:100%;margin:16px 0 0}#inspect{position:absolute;left:50%;bottom:113px;transform:translateX(-50%);background:#12151bea;padding:9px 13px;border-radius:8px;max-width:95%;pointer-events:none;overflow-wrap:anywhere}#inspect:empty{display:none}dialog{color:inherit;background:#21252d;border:1px solid #393d46;border-radius:15px;max-width:min(440px,93%);line-height:1.55;padding:24px}dialog::backdrop{background:#0009}code{color:#ff9797}#panel{display:none}footer{padding:16px 20px;border-top:1px solid #32363d;line-height:1.5}#list canvas{image-rendering:pixelated;width:24px;height:24px;flex-shrink:0;border-radius:3px}
+@media(max-width:820px){header{height:56px;padding:0 12px;gap:8px}header small,.wide{display:none}main{height:calc(100dvh - 56px);display:block}section{height:100%}aside{position:absolute;right:0;top:56px;bottom:0;width:min(295px,89vw);display:none;box-shadow:-10px 0 35px #0006}aside.show,#panel{display:flex}.top{top:16px;left:15px}.corner{right:12px;top:16px}h1{font-size:18px}.tools{bottom:51px}#tip{font-size:12px;padding:0 8px}header b{font-size:17px}label,button{padding:0 10px;height:35px}}
+</style>
+<header><svg style="width:33px;height:33px" viewBox="0 0 32 32"><path fill="#ed4147" d="M1 12H7V6H13V1H20V6H26V12H31V21H25V26H20V31H12V26H6V21H1Z"/><path fill="#ff8881" d="M7 12H13V6H19V12H13V18H7Z"/><path fill="#a6172a" d="M13 21H25V15H31V21H25V26H19V31H13Z"/></svg><b>PULSE</b><small>Лаборатория редстоуна</small><button class="push" id="help" title="Справка">?</button><button id="panel" title="Параметры">☰</button><label class="red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V3m-6 6 6-6 6 6M3 15v6h18v-6"/></svg>Открыть<span class="wide">схему</span><input id="file" type="file" hidden></label></header>
+<main><section><canvas id="view"></canvas><div class="top"><h1 id="name"></h1><div class="row"><span id="status" class="tag">Симуляция</span><small id="dims"></small></div></div><button id="example" class="corner">Демо ↻</button>
+<div id="inspect"></div>
+<div class="tools"><button id="pause" title="Пауза">Ⅱ</button><button id="step" title="Один игровой тик">▸│</button><i></i><button id="minus" title="Отдалить">−</button><button id="plus" title="Приблизить">+</button><button id="home" title="Сброс камеры">⌖</button><i></i><button id="grid" class="on" title="Сетка"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2" width="16" height="16" rx="2"/><path d="M7 2v16M13 2v16M2 7h16M2 13h16"/></svg></button></div>
+<div id="tip">Потяни для вращения · Нажми на рычаг · Shift + перетаскивание для сдвига</div></section>
+<aside id="side"><article><h2>Параметры схемы</h2><div class="item muted">Всего блоков<span id="total"></span></div><div class="item muted">Активные лампы<span id="lit"></span></div><div class="row" style="margin-top:20px">Слои по Y<small class="push" id="height">Все</small></div><input id="layer" aria-label="Верхний слой" type="range" min="0"></article>
+<div class="row" style="padding:21px 20px 5px"><h2 style="margin:0">Материалы</h2><small class="push" id="types"></small></div><div id="list"></div>
+<footer class="muted" id="note">Автономный режим · Упрощённая логика редстоуна</footer></aside></main>
+<dialog id="guide"><h2>Как открыть механизм</h2>В игре наведи прицел на два противоположных угла и введи по очереди <code>/pulse a</code> и <code>/pulse b</code>. Сохрани через <code>/pulse save имя</code>. Открой файл из папки <code>pulse-schematics</code> в каталоге игры.<p>Для настоящей физики выдели механизм в одиночном творческом мире, введи <code>/pulse live</code> и вставь ссылку из буфера в браузер на том же ПК. Игра должна идти без паузы. Нажатия изменяют мир.</p><p>Автономно работают простые горизонтальные цепи с пылью, рычагами, кнопками, повторителями и лампами. У компараторов, факелов и наблюдателей реализованы лишь отдельные взаимодействия. Поршни автономно не двигаются. Свыше 30 000 блоков доступен только просмотр. Два пальца меняют масштаб и положение.</p><button class="red" onclick="this.parentNode.close()">Понятно</button></dialog>
+<script>
+'use strict'
+const $=id=>document.getElementById(id),cv=$('view'),ctx=cv.getContext('2d'),pi=Math.PI
+const names={smooth_stone:'Гладкий камень',stone:'Камень',redstone_wire:'Редстоуновая пыль',redstone_lamp:'Редстоуновая лампа',repeater:'Повторитель',lever:'Рычаг',comparator:'Компаратор',redstone_torch:'Редстоуновый факел',redstone_block:'Редстоуновый блок',white_concrete:'Белый бетон',observer:'Наблюдатель',piston:'Поршень',sticky_piston:'Липкий поршень',stone_button:'Каменная кнопка',glass:'Стекло',slime_block:'Блок слизи',quartz_block:'Кварцевый блок'}
+let blocks=[],map,size,angle,pitch,zoom,ox,oy,paused=false,lines=true,hits=[],ticks=0,live=location.hostname==='127.0.0.1'&&location.hash.length>10,dirty=true
+const dirs={north:[0,-1],east:[1,0],south:[0,1],west:[-1,0]},adj=Object.values(dirs)
+function demo(){
+ let p={version:1,name:'Двойной переключатель',size:[7,2,6],palette:['smooth_stone','lever[powered=true]','lever[powered=false]','redstone_wire','repeater[facing=south,delay=2,powered=true]','repeater[facing=south,delay=3]','redstone_lamp[lit=true]','redstone_lamp'],blocks:[]}
+ for(let x=0;x<7;x++)for(let z=0;z<6;z++)if((x>0&&x<6)||z<2)p.blocks.push([x,0,z,0])
+ for(let i=0;i<2;i++){
+ let x=i?4:2;p.blocks.push([x,1,5,1+i],[x,1,4,3],[x,1,3,4+i],[x,1,2,3],[x,1,1,3])
+ for(let j=0;j<3;j++){p.blocks.push([x+(i?j:-j),1,0,6+i]);if(j)p.blocks.push([x+(i?j:-j),1,1,3])}
+ }
+ load(p);for(let i=0;i<12;i++)tick()
+}
+function reset(){angle=.64;pitch=.57;zoom=1;ox=oy=0;dirty=true}
+function load(p,refresh=false){
+ if(p.version!==1||!Array.isArray(p.blocks)||p.blocks.length>262144||!Array.isArray(p.size)||p.size.length!==3||!p.size.every(n=>Number.isInteger(n)&&n>0&&n<=262144)||!Array.isArray(p.palette))throw Error('Формат Pulse не распознан')
+ let palette=p.palette.map(s=>{if(typeof s!=='string'||s.length>600)throw Error('Неверный блок');let [id,props='']=s.replace(/^minecraft:/,'').split('[');let prop=Object.fromEntries(props.replace(']','').split(',').map(x=>x.split('=')))
+ if(!/^[a-z0-9_:./-]+$/.test(id)||id in Object.prototype||prop.facing&&!['north','east','south','west','up','down'].includes(prop.facing))throw Error('Неверная палитра')
+ return {id,prop}})
+ let counts=new Map(),next=p.blocks.map(([x,y,z,k])=>{
+ if(![x,y,z].every((n,i)=>Number.isInteger(n)&&n>=0&&n<p.size[i])||!Number.isInteger(k)||!palette[k])throw Error('Ошибка координат')
+ let {id,prop}=palette[k];counts.set(id,(counts.get(id)||0)+1)
+ return {x,y,z,id,prop,on:prop.powered==='true'||prop.lit==='true'||id==='redstone_block'||(id.endsWith('redstone_torch')||id.endsWith('redstone_wall_torch'))&&prop.lit!=='false',power:+prop.power||0}
+ })
+ blocks=next;size=p.size;map=new Map(blocks.map(b=>[[b.x,b.y,b.z].join(),b]));dirty=true
+ if(!refresh){reset();ticks=0;paused=false;$('pause').textContent='Ⅱ';$('layer').max=size[1]-1;$('layer').value=size[1]-1;$('height').textContent='Все';$('inspect').textContent=''}
+ $('name').textContent=String(p.name).slice(0,60);$('total').textContent=blocks.length;$('dims').textContent=size.join(' × ');$('types').textContent=counts.size+' типов'
+ let signature=JSON.stringify([...counts])
+ if($('list').dataset.sig!==signature){
+ $('list').dataset.sig=signature;$('list').replaceChildren()
+ for(let [id,count] of [...counts].sort((a,b)=>b[1]-a[1])){
+ let el=document.createElement('div'),icon=document.createElement('canvas'),n=document.createElement('span')
+ el.className='item';n.textContent=count;icon.width=icon.height=16;icon.getContext('2d').drawImage(tile(id,false),0,0)
+ el.append(icon,names[id]||id.replaceAll('_',' '),n);$('list').append(el)
+ }}
+}
+function near(b,dx,dz,dy=0){return map.get([b.x+dx,b.y+dy,b.z+dz].join())}
+function output(b,dx,dz){
+ if(!b)return 0
+ if(b.id==='redstone_wire')return b.power
+ if(b.id==='comparator'||b.id==='observer'){
+ let [u,v]=dirs[b.prop.facing]||dirs.south
+ return dx===u&&dz===v?(b.id==='observer'?(b.on?15:0):b.power):0
+ }
+ if(!b.on)return 0
+ if(b.id==='repeater'){let [u,v]=dirs[b.prop.facing]||dirs.south;return dx===u&&dz===v?15:0}
+ return b.id==='lever'||b.id.endsWith('_button')||b.id==='redstone_block'||b.id.endsWith('redstone_torch')||b.id.endsWith('redstone_wall_torch')?15:0
+}
+function tick(){
+ if(live||blocks.length>30000)return
+ ticks++
+ let queue=[]
+ for(let b of blocks){
+ if(b.due<=ticks){
+ b.on=b.next;delete b.due;dirty=true
+ if(b.id==='comparator')b.power=b.level
+ if(b.id==='observer'&&b.on){b.due=ticks+2;b.next=false}
+ }
+ if(b.id==='redstone_wire'){b.old=b.power;b.power=0}
+ }
+ for(let b of blocks)if(b.id==='redstone_wire'){
+ for(let [u,v] of adj){let n=near(b,u,v);if(n&&n.id!=='redstone_wire'&&output(n,u,v)){b.power=15;queue.push(b);break}}
+ }
+ for(let i=0;i<queue.length;i++){let b=queue[i];for(let [u,v] of adj){let n=near(b,u,v);if(n&&n.id==='redstone_wire'&&n.power<b.power-1){n.power=b.power-1;queue.push(n)}}}
+ for(let b of blocks){
+ if(b.id==='redstone_wire'&&b.old!==b.power)dirty=true
+ if(b.id==='repeater'){
+ let [u,v]=dirs[b.prop.facing]||dirs.south, want=!!output(near(b,u,v),u,v)
+ if(b.prop.locked==='true'||[1,-1].some(k=>{let r=near(b,k*v,-k*u);return r?.id==='repeater'&&output(r,k*v,-k*u)})){delete b.due;continue}
+ if(b.on!==want&&!b.due){b.due=ticks+2*(+b.prop.delay||1);b.next=want}
+ }
+ if(b.id==='observer'){
+ let [u,v]=dirs[b.prop.facing]||[0,0],target=near(b,u,v,b.prop.facing==='up'?1:b.prop.facing==='down'?-1:0)
+ let stamp=target?[target.id,target.on,target.power].join():''
+ if(b.seen!==undefined&&b.seen!==stamp&&!b.due){b.due=ticks+2;b.next=true}
+ b.seen=stamp
+ }
+ if(b.id==='comparator'){
+ let [u,v]=dirs[b.prop.facing]||dirs.south
+ let back=output(near(b,u,v),u,v),side=Math.max(output(near(b,v,-u),v,-u),output(near(b,-v,u),-v,u))
+ let power=b.prop.mode==='subtract'?Math.max(0,back-side):back>=side?back:0
+ if(power!==b.power){if(!b.due)b.due=ticks+2;b.next=power>0;b.level=power}else delete b.due
+ }
+ if(b.id==='redstone_wall_torch'||b.id==='redstone_torch'){
+ let [u,v]=dirs[b.prop.facing]||[0,0],support=near(b,-u,-v,b.id==='redstone_torch'?-1:0)
+ let want=!support||!adj.some(([dx,dz])=>{let n=near(support,dx,dz);return n!==b&&output(n,dx,dz)})
+ if(want!==b.on&&!b.due){b.next=want;b.due=ticks+2}
+ }
+ if(b.id==='redstone_lamp'){
+ let want=adj.some(([u,v])=>output(near(b,u,v),u,v))||[1,-1].some(k=>output(near(b,0,0,k),0,0))
+ if(want){if(!b.on)dirty=true;b.on=true;delete b.due}
+ else if(b.on&&!b.due){b.due=ticks+4;b.next=false}
+ }
+ }
+}
+const cache=new Map()
+function tile(id,on){
+ let key=id+on;if(cache.size>1024)cache.clear();if(cache.has(key))return cache.get(key)
+ let c=document.createElement('canvas');c.width=c.height=16;let t=c.getContext('2d')
+ let seed=213;for(let ch of id)seed=(seed*31+ch.charCodeAt(0))%65521
+ let rand=()=>((seed=seed*16807%2147483647)/2147483647)
+ function r(color,x=0,y=0,w=16,h=16){t.fillStyle=color;t.fillRect(x,y,w,h)}
+ let color=({smooth_stone:'#a7adb7',stone:'#929398',redstone_lamp:'#35252b',redstone_wire:'#c42329',redstone_block:'#c32029',lever:'#956844',repeater:'#cdc8bd',comparator:'#c5beb4',slime_block:'#84d578',glass:'#94eafa',observer:'#686973',piston:'#b38955',sticky_piston:'#83ab59',quartz_block:'#f4ede0',white_concrete:'#e6e5e3',wood:'#b98652',base:'#797980',stick:'#ab7a43',iron:'#c3c6c6',off:'#68161b',hot:'#ff2c24',torch:'#ffb56b',tip:'#57545a'})[id]||(/oak|planks|log|chest/.test(id)?'#ac814e':/grass|moss/.test(id)?'#74a652':/dirt/.test(id)?'#866349':'hsl('+seed%360+',16%,57%)')
+ r(color)
+ if(id==='smooth_stone'){r('#737986');r('#bec3cc',1,1,14,14);r(color,1,2,14,13)}
+ if(id==='redstone_lamp'){
+ r(on?'#773918':'#302328')
+ for(let x of [1,8])for(let y of [1,8]){
+ r(on?'#db742d':'#613924',x,y,7,7);r(on?'#ffb74d':'#875439',x+1,y+1,5,5)
+ r(on?'#fff39e':'#ac7046',x+2,y+2,3,3);r(on?'#fffbd9':'#744933',x+2,y+2,2,2)
+ }
+ for(let x of [0,14])for(let y of [0,14])r('#39232a',x,y,2,2)
+ }
+ if(id==='repeater'||id==='comparator'){r('#952326',7,2,2,12);r('#e6432a',6,2,4,4)}
+ if(id.includes('piston')){r('#696b67',0,6,16,10);r('#464847',0,5,16,1);for(let x of [2,12])r('#ccccbc',x,0,2,11)}
+ if(id==='lever'){r('#676972');r('#ce9857',6,1,4,14)}
+ for(let i=0;i<110;i++)r(rand()>.5?'#ffffff14':'#00000012',Math.floor(rand()*16),Math.floor(rand()*16),1+Math.floor(rand()*2),1)
+ cache.set(key,c);return c
+}
+function draw(){
+ let w=cv.clientWidth,h=cv.clientHeight,d=Math.min(devicePixelRatio,2)
+ if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}
+ ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h);ctx.imageSmoothingEnabled=false
+ let ca=Math.cos(angle),sa=Math.sin(angle),sp=Math.sin(pitch),cp=Math.cos(pitch),[X,Y,Z]=size
+ let s=zoom*Math.min(w*.82/Math.hypot(X,Z),(h-165)*.88/(Math.hypot(X,Z)*.59+Y*.82)),cx=w/2+ox,cy=h*.49+oy
+ s=Math.max(.001,s)
+ function P(x,y,z){x-=X/2;y-=Y/2;z-=Z/2;return [cx+s*(ca*x-sa*z),cy+s*((sa*x+ca*z)*sp-y*cp)]}
+ if(lines){
+ ctx.save();ctx.strokeStyle='#8b9bc221';ctx.lineWidth=1;ctx.beginPath()
+ let step=Math.max(1,Math.ceil(24/s)),r=step*55
+ for(let i=-r;i<=r;i+=step){ctx.moveTo(...P(i,-.04,-r));ctx.lineTo(...P(i,-.04,r));ctx.moveTo(...P(-r,-.04,i));ctx.lineTo(...P(r,-.04,i))}
+ ctx.stroke();ctx.restore()
+ }
+ hits=[];let current,top=+$('layer').value
+ let visible=blocks.filter(b=>b.y<=top).sort((a,b)=>((a.z-b.z)*ca+(a.x-b.x)*sa)*cp+(a.y-b.y)*sp)
+ let lights=[]
+ function face(id,on,points,dark){
+ let [a,b,c,e]=points
+ ctx.beginPath();ctx.moveTo(...a);for(let p of [b,c,e])ctx.lineTo(...p);ctx.closePath()
+ ctx.save();ctx.transform((b[0]-a[0])/16,(b[1]-a[1])/16,(e[0]-a[0])/16,(e[1]-a[1])/16,...a)
+ ctx.drawImage(tile(id,on),0,0);ctx.restore()
+ if(dark){ctx.fillStyle='rgba(6,9,16,'+dark+')';ctx.fill()}
+ ctx.strokeStyle='#090b1726';ctx.lineWidth=.6;ctx.stroke()
+ if(visible.length<22000||current.id==='lever'||current.id.endsWith('_button'))hits.push([current,points])
+ }
+ function box(id,x,y,z,u,v,l,on=false){
+ let a=x+u,b=y+v,c=z+l,f=sa>0?a:x,g=ca>0?c:z,j=sp>0?b:y
+ let lit=on&&id==='redstone_lamp'
+ face(id,on,[P(x,b,g),P(a,b,g),P(a,y,g),P(x,y,g)],lit?.05:.21)
+ face(id,on,[P(f,b,z),P(f,b,c),P(f,y,c),P(f,y,z)],lit?.1:.39)
+ face(id,on,[P(x,j,z),P(a,j,z),P(a,j,c),P(x,j,c)],sp<0?.45:0)
+ }
+ for(let b of visible){
+ current=b;let {x,y,z,id,on,prop}=b,[px,py]=P(x+.5,y+.5,z+.5)
+ if(px<-s||px>w+s||py<-s||py>h+s)continue
+ if(s<3){ctx.fillStyle=on||b.power?'#fc5c48':'#a0a7b3';ctx.fillRect(px,py,Math.ceil(s),Math.ceil(s));continue}
+ if(id==='redstone_wire'){
+ let col=b.power?'hot':'off',connections=adj.filter(([u,v],i)=>{let value=prop[Object.keys(dirs)[i]];return value?value!=='none':near(b,u,v)})
+ if(connections.length===1)connections.push(connections[0].map(x=>-x))
+ for(let [u,v] of connections)box(col,x+.5+(u<0?-.5:u?0:-.092),y+.009,z+.5+(v<0?-.5:v?0:-.092),u?.5:.184,.018,v?.5:.184)
+ box(col,x+.35,y+.014,z+.35,.3,.026,.3)
+ }else if(id==='lever'){
+ box('base',x+.24,y,z+.13,.52,.2,.74)
+ for(let j=0;j<7;j++)box(j>4?'iron':'stick',x+.41,y+.2+j*.092,z+.42+(on?-1:1)*j*.059,.18,.097,.18)
+ }else if(id.endsWith('_button'))box('base',x+.31,y,z+.35,.38,on?.07:.15,.3)
+ else if(id==='repeater'||id==='comparator'||id.endsWith('redstone_torch')||id.endsWith('redstone_wall_torch')){
+ let [u,v]=dirs[prop.facing]||dirs.south,torch=id.includes('torch')
+ if(!torch)box(id,x,y,z,1,.135,1)
+ for(let k of torch?[0]:[-.3,.04+.09*(+prop.delay||1)]){
+ let tx=x+.5+u*k,tz=z+.5+v*k
+ box('stick',tx-.065,y+.13,tz-.065,.13,torch?.5:.25,.13)
+ box(on?'hot':'off',tx-.13,y+(torch?.55:.32),tz-.13,.26,.23,.26)
+ if(on)box('torch',tx-.07,y+(torch?.78:.55),tz-.07,.14,.012,.14)
+ }
+ }else{
+ ctx.globalAlpha=id.includes('glass')?.42:1;box(id,x,y,z,1,id.includes('slab')?.5:1,1,on);ctx.globalAlpha=1
+ if(on&&id==='redstone_lamp')lights.push([px,py])
+ }
+ }
+ for(let [x,y] of lights.slice(0,300)){let g=ctx.createRadialGradient(x,y,0,x,y,s*1.35);g.addColorStop(0,'#ffb53652');g.addColorStop(1,'#ff902000');ctx.fillStyle=g;ctx.fillRect(x-s*1.35,y-s*1.35,s*2.7,s*2.7)}
+ $('lit').textContent=blocks.filter(b=>b.id==='redstone_lamp'&&b.on).length+' / '+blocks.filter(b=>b.id==='redstone_lamp').length
+}
+function pick(x,y){
+ for(let i=hits.length-1;i>=0;i--){
+ let [b,p]=hits[i],inside=false
+ for(let j=0,k=3;j<4;k=j++){let [u,v]=p[j],[a,c]=p[k];if((v>y)!==(c>y)&&x<(a-u)*(y-v)/(c-v)+u)inside=!inside}
+ if(inside)return b
+ }
+}
+let timer
+function notice(s){clearTimeout(timer);$('inspect').textContent=s;timer=setTimeout(()=>$('inspect').textContent='',3500)}
+function use(b){
+ if(!b)return
+ if(b.id==='lever'||b.id.endsWith('_button')){
+ if(live){poll('/use/'+[b.x,b.y,b.z].join());return}
+ if(blocks.length>30000)return notice('Большая схема · только просмотр')
+ b.on=b.id==='lever'?!b.on:true;if(b.id!=='lever'){b.next=false;b.due=ticks+(b.id==='stone_button'?20:30)}
+ dirty=true
+ }
+ notice((names[b.id]||b.id)+' · '+[b.x,b.y,b.z].join(' ')+' · '+(b.id==='redstone_wire'?'Сигнал '+b.power:b.id==='lever'||b.id.endsWith('_button')?b.on?'Вкл':'Выкл':Object.entries(b.prop).map(([k,v])=>k+'='+v).join(' ')))
+}
+let pointers=new Map(),moved=false
+function scale(n){zoom=Math.max(.15,Math.min(500,zoom*n));dirty=true}
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);pointers.set(e.pointerId,[e.clientX,e.clientY]);moved=pointers.size>1;$('side').classList.remove('show')}
+cv.onpointermove=e=>{
+ let old=pointers.get(e.pointerId)
+ if(!old){let id=pick(e.offsetX,e.offsetY)?.id;cv.style.cursor=id==='lever'||id?.endsWith('_button')?'pointer':'grab';return}
+ let x=e.clientX,y=e.clientY,dx=x-old[0],dy=y-old[1]
+ if(!moved&&Math.hypot(dx,dy)<4)return
+ moved=true
+ if(pointers.size===2){let [a,b]=[...pointers.values()].find(p=>p!==old);scale(Math.hypot(x-a,y-b)/Math.max(1,Math.hypot(old[0]-a,old[1]-b)));ox+=dx/2;oy+=dy/2}
+ else if(e.shiftKey||e.buttons===2){ox+=dx;oy+=dy}
+ else{angle-=dx*.009;pitch=Math.max(-1.54,Math.min(1.54,pitch+dy*.008))}
+ pointers.set(e.pointerId,[x,y]);dirty=true
+}
+cv.onpointerup=e=>{if(!moved)use(pick(e.offsetX,e.offsetY));pointers.delete(e.pointerId)}
+cv.onpointercancel=e=>pointers.delete(e.pointerId);cv.oncontextmenu=e=>e.preventDefault()
+cv.onwheel=e=>{e.preventDefault();scale(Math.exp(-e.deltaY*.0015))}
+$('plus').onclick=()=>scale(1.2);$('minus').onclick=()=>scale(1/1.2);$('home').onclick=reset
+$('grid').onclick=()=>{$('grid').classList.toggle('on');lines=!lines;dirty=true}
+$('layer').oninput=e=>{$('height').textContent=e.target.value===e.target.max?'Все':'0 – '+e.target.value;dirty=true}
+$('help').onclick=()=>$('guide').showModal();$('panel').onclick=()=>$('side').classList.toggle('show')
+function status(){$('status').textContent=live?'Minecraft Live':blocks.length>30000?'Просмотр':paused?'Пауза':'Симуляция'}
+$('pause').onclick=()=>{if(live)return notice('Пауза управляется игрой');paused=!paused;$('pause').textContent=paused?'▶':'Ⅱ';status()}
+$('step').onclick=()=>{if(live)return notice('Тики управляются игрой');if(!paused)$('pause').click();tick();notice('Тик '+ticks)}
+$('example').onclick=()=>{live=false;demo();status();$('note').textContent='Автономный режим · Упрощённая логика редстоуна'}
+async function read(file){
+ if(!file)return
+ try{if(file.size>16000000)throw Error('Максимальный размер 16 МБ')
+ load(JSON.parse(await file.text()));live=false;status();$('note').textContent='Автономный режим · Упрощённая логика редстоуна'}
+ catch(e){notice('Не удалось прочитать .pulse · '+e.message)}
+}
+$('file').onchange=e=>{read(e.target.files[0]);e.target.value=''}
+window.ondragover=e=>e.preventDefault();window.ondrop=e=>{e.preventDefault();read(e.dataTransfer.files[0])}
+let started=false,busy=false
+async function poll(route='/state'){
+ if(!live||busy&&route==='/state')return
+ busy=true
+ try{
+ let r=await fetch(route,{method:'POST',headers:{'X-Pulse':location.hash.slice(1)},signal:AbortSignal.timeout(2500)})
+ let p=await r.json();if(!live)return
+ if(!p.version)throw Error()
+ load(p,started);started=true;status()
+ }catch{$('status').textContent='Ожидание игры'}finally{busy=false}
+}
+if(live){load({name:'Подключение',version:1,size:[1,1,1],blocks:[],palette:[]});$('note').textContent='Minecraft Live · Действия в творческом режиме меняют мир. Отключить через /pulse stop';setInterval(()=>poll(),100)}
+else demo()
+window.onresize=()=>dirty=true;setInterval(()=>{if(!paused&&!live)tick()},50)
+function frame(){if(dirty){dirty=false;draw()}requestAnimationFrame(frame)}frame()
+</script></html>
